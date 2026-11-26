@@ -176,6 +176,18 @@ def check_followups():
         except Exception:
             pass
 
+        # Drop PRs that already have an approval — whether it came from the
+        # UI's Approve button, a direct approval on GitHub, or another
+        # reviewer. Nothing left for us to watch.
+        try:
+            if gh.approvals_count(pr["number"]) > 0:
+                with db.conn() as c:
+                    c.execute("DELETE FROM prs WHERE number=?", (pr["number"],))
+                db.log_action(pr["number"], "auto_removed", "pr approved")
+                continue
+        except Exception:
+            pass
+
         try:
             sha = gh.latest_commit_sha(pr["number"])
             review_at = gh.latest_review_comment_at(pr["number"], SELF_LOGIN)
