@@ -2,6 +2,9 @@
   "_comment": "Copy to ~/.pr-watcher/config.json (or set PRW_* env vars). Every field is optional — repo and self_login auto-detect from the gh CLI if omitted.",
 
   "repo": "owner/name",
+
+  "_repos_comment": "Extra repos to watch in the same UI. Each PR is tagged with its repo name. The merge skill only runs for the primary repo; others use a plain squash merge.",
+  "repos": ["owner/other-repo"],
   "self_login": "your-github-login",
 
   "skip_authors": ["some-bot", "a-teammate-you-dont-review"],

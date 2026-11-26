@@ -97,8 +97,9 @@ async def _merge_with_skill(pr_number: int) -> dict:
 
 
 async def _merge_plain(pr_number: int) -> dict:
+    repo, number = config.split_key(pr_number)
     proc = await asyncio.create_subprocess_exec(
-        "gh", "pr", "merge", str(pr_number), "--repo", config.repo(),
+        "gh", "pr", "merge", str(number), "--repo", repo,
         "--squash", "--delete-branch",
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
@@ -125,7 +126,9 @@ async def merge_pr(pr_number: int) -> dict:
     MERGE_ERRORS.pop(pr_number, None)
     db.log_action(pr_number, "merge_started", "user clicked Merge in UI")
     try:
-        if config.merge_skill():
+        # The skill runs in target_repo_dir, the primary repo's checkout, so
+        # PRs from other repos always take the plain squash merge.
+        if config.merge_skill() and config.split_key(pr_number)[0] == config.repo():
             return await _merge_with_skill(pr_number)
         return await _merge_plain(pr_number)
     finally:

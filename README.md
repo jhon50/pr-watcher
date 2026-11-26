@@ -53,6 +53,7 @@ to `~/.pr-watcher/config.json` if you prefer a file to env vars.
 | Setting | Env var | Default |
 |---|---|---|
 | Target repo (`owner/name`) | `PRW_REPO` | `gh repo view` default |
+| Extra repos to watch (comma list) | `PRW_REPOS` | none |
 | Your GitHub login | `PRW_SELF_LOGIN` | `gh api user` |
 | Authors to ignore | `PRW_SKIP_AUTHORS` (comma list) | you + dependabot |
 | Port | `PRW_PORT` | `4747` |

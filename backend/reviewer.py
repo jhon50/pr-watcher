@@ -58,8 +58,8 @@ def _build_prompt(pr_number: int) -> str:
     context = _build_previous_review_context(pr_number)
     return (
         template
-        .replace("{PR_NUMBER}", str(pr_number))
-        .replace("{REPO}", config.repo())
+        .replace("{PR_NUMBER}", str(config.split_key(pr_number)[1]))
+        .replace("{REPO}", config.split_key(pr_number)[0])
         .replace("{SELF_LOGIN}", config.self_login())
         .replace("{RULES}", rules)
         .replace("{PREVIOUS_REVIEW_CONTEXT}", context)
@@ -410,8 +410,8 @@ def _build_address_check_prompt(pr_number: int) -> str:
     template = ADDRESS_CHECK_PROMPT_PATH.read_text()
     return (
         template
-        .replace("{PR_NUMBER}", str(pr_number))
-        .replace("{REPO}", config.repo())
+        .replace("{PR_NUMBER}", str(config.split_key(pr_number)[1]))
+        .replace("{REPO}", config.split_key(pr_number)[0])
         .replace("{SELF_LOGIN}", config.self_login())
         .replace("{POSTED_FINDINGS}", posted_block)
     )

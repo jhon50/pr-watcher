@@ -39,7 +39,8 @@ app = FastAPI(lifespan=lifespan)
 
 # ---------- Models ---------------------------------------------------------
 class PRIn(BaseModel):
-    number: int
+    number: int  # the GitHub PR number in `repo`
+    repo: str | None = None  # defaults to the primary repo
     author: str
     title: str
     url: str
@@ -62,6 +63,15 @@ class FindingIn(BaseModel):
 
 
 # ---------- Queries --------------------------------------------------------
+def _repo_fields(key):
+    """Repo tag and GitHub PR number for a PR key, for display and links."""
+    try:
+        repo, number = config.split_key(key)
+    except ValueError:
+        return {"repo": None, "repo_label": None, "gh_number": key}
+    return {"repo": repo, "repo_label": config.repo_label(repo), "gh_number": number}
+
+
 def _get_state():
     with db.conn() as c:
         prs = db.rows_to_dicts(c.execute(
@@ -98,7 +108,15 @@ def _get_state():
     pinned = []
     awaiting_author = []
     review_pool = []  # all PRs that COULD be head (pinned, parked, or candidates)
+    for a in activity:
+        if a["pr_number"]:
+            f = _repo_fields(a["pr_number"])
+            a["pr_repo_label"] = f["repo_label"]
+            a["pr_gh_number"] = f["gh_number"]
+            a["pr_url"] = f["repo"] and f"https://github.com/{f['repo']}/pull/{f['gh_number']}"
+
     for p in prs:
+        p.update(_repo_fields(p["number"]))
         p["findings"] = by_pr.get(p["number"], [])
         pending_count = sum(1 for f in p["findings"] if f["status"] == "pending")
         p["pending_findings"] = pending_count
@@ -150,6 +168,7 @@ def meta():
     """
     return {
         "repo": config.repo(),
+        "repos": config.repos(),
         "self_login": config.self_login(),
         "bot_label": config.bot_label(),
     }
@@ -194,14 +213,18 @@ async def merge_my_pr(number: int):
 # ---------- Routes: PRs ----------------------------------------------------
 @app.post("/api/prs")
 async def add_pr(pr: PRIn):
+    repo = pr.repo or config.repo()
+    if repo not in config.repos():
+        raise HTTPException(400, f"{repo} is not a configured repo")
+    key = config.pr_key(repo, pr.number)
     with db.conn() as c:
         c.execute(
             """INSERT OR REPLACE INTO prs
                (number, author, title, url, head_sha, jira_key, jira_summary, status)
                VALUES (?, ?, ?, ?, ?, ?, ?, 'queued')""",
-            (pr.number, pr.author, pr.title, pr.url, pr.head_sha, pr.jira_key, pr.jira_summary),
+            (key, pr.author, pr.title, pr.url, pr.head_sha, pr.jira_key, pr.jira_summary),
         )
-    db.log_action(pr.number, "added", f"{pr.author}: {pr.title}")
+    db.log_action(key, "added", f"{pr.author}: {pr.title}")
     # Reviews are user-triggered only — the PR sits as 'queued' in the UI
     # until the user clicks Review.
     return {"ok": True, "status": "queued"}
@@ -470,6 +493,16 @@ def _do_approve(number: int, reason: str):
 # ---------- Routes: findings ----------------------------------------------
 @app.post("/api/findings/{fid}/post")
 async def post_finding(fid: int):
+    return _post_finding(fid, request_changes=False)
+
+
+@app.post("/api/findings/{fid}/post_rc")
+async def post_finding_rc(fid: int):
+    """Post the finding inline as part of a REQUEST_CHANGES review."""
+    return _post_finding(fid, request_changes=True)
+
+
+def _post_finding(fid: int, request_changes: bool):
     with db.conn() as c:
         f = c.execute("SELECT * FROM findings WHERE id=?", (fid,)).fetchone()
         if f is None:
@@ -485,10 +518,12 @@ async def post_finding(fid: int):
         head_sha = fresh["headRefOid"]
     except Exception as e:
         raise HTTPException(500, f"gh get_pr failed: {e}")
+    post_fn = (
+        gh.post_request_changes_comment if request_changes
+        else gh.post_inline_comment
+    )
     try:
-        cid = gh.post_inline_comment(
-            pr["number"], body, f["file"], f["line"], head_sha,
-        )
+        cid = post_fn(pr["number"], body, f["file"], f["line"], head_sha)
     except Exception as e:
         raise HTTPException(500, f"gh post failed: {e}")
     # Keep DB in sync with the SHA we just used.
@@ -525,7 +560,10 @@ async def post_finding(fid: int):
             )
     except Exception:
         pass
-    db.log_action(pr["number"], "posted", f"finding #{fid}")
+    db.log_action(
+        pr["number"], "posted",
+        f"finding #{fid}" + (" (request changes)" if request_changes else ""),
+    )
     return {"ok": True, "comment_id": cid}
 
 

@@ -14,6 +14,7 @@ own GitHub repository, and go.
 import json
 import os
 import subprocess
+import zlib
 from functools import lru_cache
 from pathlib import Path
 
@@ -67,6 +68,62 @@ def repo() -> str:
         "Could not determine the target repo. Set PRW_REPO=owner/name, add "
         f'"repo" to {CONFIG_PATH}, or run gh in a repo with a default set.'
     )
+
+
+@lru_cache(maxsize=1)
+def repos() -> list[str]:
+    """Every repo the watcher covers, primary (`repo`) first.
+
+    Extra repos come from PRW_REPOS (comma list) or a "repos" array in the
+    config file. The primary repo is always included and always first.
+    """
+    extra = _get("repos", "PRW_REPOS") or []
+    if isinstance(extra, str):
+        extra = [r.strip() for r in extra.split(",") if r.strip()]
+    result = [repo()]
+    for r in extra:
+        if r not in result:
+            result.append(r)
+    slots = {}
+    for r in result:
+        s = _slot(r)
+        if s in slots:
+            raise RuntimeError(f"repos {slots[s]} and {r} map to the same PR key slot")
+        slots[s] = r
+    return result
+
+
+def repo_label(r: str) -> str:
+    """Short tag shown next to a PR in the UI: the repo name without owner."""
+    return r.split("/", 1)[-1]
+
+
+# PRs from several repos share one integer key space (DB primary key, API
+# paths, UI). The primary repo keeps its plain PR number as the key, so rows
+# stored before multi-repo support stay valid. Every other repo is offset by
+# a slot derived from its name, which stays stable if the repos list is
+# reordered. GitHub PR numbers never get near SLOT_SIZE.
+SLOT_SIZE = 10_000_000
+_SLOTS = 200
+
+
+def _slot(r: str) -> int:
+    if r == repo():
+        return 0
+    return 1 + zlib.crc32(r.lower().encode()) % _SLOTS
+
+
+def pr_key(r: str, number: int) -> int:
+    return _slot(r) * SLOT_SIZE + int(number)
+
+
+def split_key(key: int) -> tuple[str, int]:
+    """Inverse of pr_key: (repo, GitHub PR number)."""
+    slot, number = divmod(int(key), SLOT_SIZE)
+    for r in repos():
+        if _slot(r) == slot:
+            return r, number
+    raise ValueError(f"PR key {key} belongs to no configured repo")
 
 
 @lru_cache(maxsize=1)

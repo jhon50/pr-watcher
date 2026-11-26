@@ -65,7 +65,7 @@
           <div>
             <div class="text-lg font-semibold">
               <a :href="head.url" target="_blank" class="hover:underline">
-                #<span x-text="head.number"></span> · <span x-text="head.title"></span>
+                <span class="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 align-middle mr-1" x-text="head.repo_label"></span>#<span x-text="head.gh_number"></span> · <span x-text="head.title"></span>
               </a>
             </div>
             <div class="text-sm text-slate-500">by <span x-text="head.author"></span></div>
@@ -147,6 +147,9 @@
                     <div class="flex gap-2 pt-2" x-show="f.status === 'pending'">
                       <button @click="postFinding(f.id)"
                               class="px-2 py-1 text-xs rounded bg-slate-900 text-white hover:bg-slate-700">Post</button>
+                      <button @click="postRcFinding(f.id)"
+                              title="Post inline as part of a REQUEST_CHANGES review — blocks the PR until re-reviewed."
+                              class="px-2 py-1 text-xs rounded bg-red-600 text-white hover:bg-red-700">Post RC</button>
                       <button @click="skipFinding(f.id)"
                               class="px-2 py-1 text-xs rounded bg-slate-200 hover:bg-slate-300">Skip</button>
                     </div>
@@ -194,7 +197,7 @@
              :class="p.author_engaged ? 'border-amber-400 bg-amber-50' : ''">
           <div>
             <a :href="p.url" target="_blank" class="font-medium hover:underline">
-              #<span x-text="p.number"></span> · <span x-text="p.title"></span>
+              <span class="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 align-middle mr-1" x-text="p.repo_label"></span>#<span x-text="p.gh_number"></span> · <span x-text="p.title"></span>
             </a>
             <div class="text-xs text-slate-500">
               by <span x-text="p.author"></span> ·
@@ -253,7 +256,7 @@
              :class="p.parked ? 'border-slate-300 bg-slate-50' : ''">
           <div class="min-w-0">
             <a :href="p.url" target="_blank" class="font-medium hover:underline">
-              #<span x-text="p.number"></span> · <span x-text="p.title"></span>
+              <span class="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 align-middle mr-1" x-text="p.repo_label"></span>#<span x-text="p.gh_number"></span> · <span x-text="p.title"></span>
             </a>
             <div class="text-xs text-slate-500">
               by <span x-text="p.author"></span> ·
@@ -299,10 +302,10 @@
         <li class="px-3 py-1.5 flex justify-between text-xs">
           <span>
             <template x-if="a.pr_number">
-              <a :href="'https://github.com/' + repo + '/pull/' + a.pr_number"
+              <a :href="a.pr_url"
                  target="_blank" rel="noopener noreferrer"
                  class="font-mono text-blue-600 hover:underline"
-                 x-text="'#' + a.pr_number"></a>
+                 x-text="a.pr_repo_label + ' #' + a.pr_gh_number"></a>
             </template>
             <template x-if="!a.pr_number">
               <span class="font-mono text-slate-500">—</span>
@@ -332,7 +335,7 @@
         <a :href="p.url" target="_blank" rel="noopener noreferrer"
            class="block bg-white border rounded-lg p-3 hover:bg-slate-50">
           <div class="text-sm font-medium leading-snug">
-            #<span x-text="p.number"></span> · <span x-text="p.title"></span>
+            <span class="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 align-middle mr-1" x-text="p.repo_label"></span>#<span x-text="p.gh_number"></span> · <span x-text="p.title"></span>
           </div>
           <div class="mt-2 flex items-center gap-2 flex-wrap">
             <span class="text-xs font-semibold px-1.5 py-0.5 rounded"
@@ -437,8 +440,9 @@ function app() {
     pollMyPrs() { setInterval(() => this.loadMyPrs(), 60000); },
 
     async mergePr(n) {
-      if (!confirm(`Merge #${n}? Squash-merges and deletes the branch (or runs your configured merge skill). Pre-flight blockers (draft / not approved / CI red / conflicts) will still stop it.`)) return;
       const pr = this.myPrs.find(p => p.number === n);
+      const label = pr ? `${pr.repo_label} #${pr.gh_number}` : `#${n}`;
+      if (!confirm(`Merge ${label}? Squash-merges and deletes the branch (or runs your configured merge skill). Pre-flight blockers (draft / not approved / CI red / conflicts) will still stop it.`)) return;
       if (pr) pr.merging = true;  // optimistic — real state confirmed on next poll
       const r = await fetch(`/api/my_prs/${n}/merge`, { method: 'POST' });
       if (!r.ok) {
@@ -504,6 +508,14 @@ function app() {
       if (!r.ok) {
         const err = await r.json().catch(() => ({ detail: r.statusText }));
         alert(`Post failed: ${err.detail || 'unknown error'}`);
+      }
+      this.load();
+    },
+    async postRcFinding(id) {
+      const r = await fetch(`/api/findings/${id}/post_rc`, { method: 'POST' });
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({ detail: r.statusText }));
+        alert(`Post RC failed: ${err.detail || 'unknown error'}`);
       }
       this.load();
     },
